@@ -3,7 +3,7 @@ import videoSrc from "../assets/her_eyes.mp4";
 
 const COLS = 110;
 const FONT_SIZE = 11;
-const LINE_HEIGHT = 14;
+const FRAME_INTERVAL = 1000 / 30;
 const INTRO_SECONDS = 5;
 const BACKGROUND = "#050514";
 const INK = "#f0dccd";
@@ -197,8 +197,12 @@ export default function CharacterArtCanvas() {
     let analysis = null;
     let frameContext = null;
     let lastFrame = null;
+    let frameValues = null;
+    let spareValues = null;
+    let rowCharacters = null;
     let appear = null;
     let startTime = 0;
+    let lastRenderTime = 0;
     let cellWidth = 0;
     let cellHeight = 0;
     let keepVideoPlaying = false;
@@ -228,6 +232,12 @@ export default function CharacterArtCanvas() {
         return;
       }
 
+      if (now - lastRenderTime < FRAME_INTERVAL) {
+        animationId = requestAnimationFrame(render);
+        return;
+      }
+      lastRenderTime = now;
+
       if (!startTime) startTime = now;
 
       frameContext.drawImage(
@@ -247,7 +257,7 @@ export default function CharacterArtCanvas() {
         COLS,
         analysis.rows,
       );
-      const values = new Uint8Array(COLS * analysis.rows);
+      const values = frameValues;
       let total = 0;
       const contrastRange = Math.max(analysis.high - analysis.low, 1);
 
@@ -267,7 +277,11 @@ export default function CharacterArtCanvas() {
         total / values.length < analysis.blackoutThreshold && lastFrame
           ? lastFrame
           : values;
-      if (frame === values) lastFrame = values;
+      if (frame === values) {
+        lastFrame = values;
+        frameValues = spareValues;
+        spareValues = values;
+      }
 
       const viewportWidth = window.innerWidth;
       const viewportHeight = window.innerHeight;
@@ -290,17 +304,22 @@ export default function CharacterArtCanvas() {
 
       const reveal = Math.min(1, (now - startTime) / 1000 / INTRO_SECONDS);
       for (let row = 0; row < analysis.rows; row += 1) {
+        const characters = rowCharacters[row];
+        let hasInk = false;
         for (let column = 0; column < COLS; column += 1) {
           const index = row * COLS + column;
           const character = frame[index];
 
           if (character > 0 && appear[index] <= reveal) {
-            context.fillText(
-              RAMP[character],
-              column * cellWidth,
-              row * cellHeight,
-            );
+            characters[column] = RAMP[character];
+            hasInk = true;
+          } else {
+            characters[column] = " ";
           }
+        }
+
+        if (hasInk) {
+          context.fillText(characters.join(""), 0, row * cellHeight);
         }
       }
 
@@ -337,6 +356,12 @@ export default function CharacterArtCanvas() {
           throw new Error("Could not initialize ASCII frame rendering.");
         }
 
+        frameValues = new Uint8Array(COLS * analysis.rows);
+        spareValues = new Uint8Array(COLS * analysis.rows);
+        rowCharacters = Array.from(
+          { length: analysis.rows },
+          () => new Array(COLS),
+        );
         context.font = `${FONT_SIZE}px Consolas, Menlo, monospace`;
         cellWidth = context.measureText("M").width;
         cellHeight = FONT_SIZE + 3;
